@@ -1,0 +1,185 @@
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[
+    left=1in,
+    right=1in,
+    top=0.6in,
+    bottom=1in
+]{geometry}
+
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{float}
+\usepackage[hidelinks]{hyperref}
+\usepackage{tabularx}
+\usepackage{caption}
+\captionsetup[figure]{font=small}
+\captionsetup[table]{font=small}
+\usepackage{pgfplots}
+\usepgfplotslibrary{groupplots}
+\pgfplotsset{compat=1.18}
+\setlength{\emergencystretch}{3em}
+
+% Model colours, the same in every figure: reference palette slots 1-3.
+\definecolor{mDefault}{HTML}{2A78D6}
+\definecolor{mUnet}{HTML}{1BAF7A}
+\definecolor{mXattn}{HTML}{EB6834}
+
+% File links point to the GitLab repository, branch policy-refactor.
+
+\title{Week 9 Status Report}
+\author{Yiran Liu, To: Dr.Pengcheng Xi}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section{Data Collection}
+
+Geoffrey, Linda and I collected the PressBottle dataset together on November 5 with the new teleoperation pipeline: 98 episodes of pressing a pump bottle placed at different positions on the table.
+88 episodes (8{,}511 frames at 10\,Hz) are used for training and 10 (episodes 88--97) are held out.
+
+\section{Policy Refactor}
+\label{sec:policy}
+
+Three models were trained on PressBottle for 40k steps on the workstation: LeRobot's built-in diffusion policy, our custom UNet diffusion policy, and our cross-attention transformer diffusion policy.
+Details are in
+\href{https://gitlabc.nrc-cnrc.gc.ca/Yiran.Liu/nrc_robot_manipulation/-/blob/policy-refactor/Documentation/Journal/2026Oct/PolicyRefactorExecutionJournal.md}{\texttt{PolicyRefactorExecutionJournal.md}}.
+
+\subsection{Architecture}
+
+\begin{table}[H]
+\centering\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}llcc@{}}
+\toprule
+ & & UNet (Fig.~\ref{fig:unet}) & Cross-attention (Fig.~\ref{fig:xattn}) \\
+\midrule
+$T_o$ & observation steps & 4 & 2 \\
+$H$ & action horizon (8 actions executed) & 16 & 16 \\
+$A$, $S$ & action, state dimension (flange pose) & 9, 9 & 9, 9 \\
+$N_c$ & cameras (pov, wrist) & 2 & 2 \\
+$H_I{\times}W_I$ & camera frame & $480{\times}640$ & $480{\times}640$ \\
+$h_r{\times}w_r$, $\rho$ & resize, crop share & $240{\times}320$, 0.84 & $240{\times}320$, 0.84 \\
+$h{\times}w$ & ResNet feature map & $7{\times}9$ & $7{\times}9$ \\
+\midrule
+$K$ & spatial softmax keypoints & 32 & -- \\
+$d_c$ & condition vector & 548 & -- \\
+$C_1, C_2, C_3$ & UNet channels & 512, 1024, 2048 & -- \\
+$k$, $d_t$ & kernel, step embedding & 5, 128 & -- \\
+\midrule
+$d$, $L$, $n_h$ & width, layers, heads & -- & 256, 8, 4 \\
+$p$ & dropout & -- & 0.3 \\
+$P$, $N$ & tokens per camera, condition tokens & -- & 63, 254 \\
+\midrule
+ & parameters: encoder, denoiser & 22.4M, 263.5M & 22.6M, 9.0M \\
+ & batch size & 16 (LeRobot), 32 (custom) & 16 \\
+ & optimizer & \multicolumn{2}{c}{AdamW, lr $10^{-4}$, cosine, 500 warm-up steps, 40k steps} \\
+ & diffusion & \multicolumn{2}{c}{100 training timesteps, $\epsilon$-prediction; DDIM sampling} \\
+\bottomrule
+\end{tabular}
+\caption{Parameters of the trained models.}
+\label{tab:params}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{./arch_unet.pdf}
+\caption{UNet diffusion policy. LeRobot's built-in diffusion policy and our custom UNet have the same layers and parameter count.}
+\label{fig:unet}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{./arch_xattn.pdf}
+\caption{Cross-attention transformer diffusion policy.}
+\label{fig:xattn}
+\end{figure}
+
+\subsection{Training}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{groupplot}[
+    group style={group size=2 by 1, horizontal sep=1.6cm},
+    width=0.5\linewidth, height=5.2cm,
+    ymode=log, xmin=0, xmax=40000,
+    xlabel={training step},
+    xtick={0,10000,20000,30000,40000},
+    xticklabels={0,10k,20k,30k,40k},
+    scaled x ticks=false,
+    tick label style={font=\footnotesize},
+    label style={font=\footnotesize},
+    title style={font=\small},
+    grid=major, grid style={gray!20},
+    axis line style={gray!60},
+    every axis plot/.append style={line width=0.9pt},
+]
+\nextgroupplot[title={Train loss}, ylabel={loss}, ymin=5e-4, ymax=2,
+    legend to name=losslegend, legend columns=3, legend style={draw=none, font=\small, /tikz/every even column/.append style={column sep=6pt}}]
+\addplot[mDefault] table[x=step, y=mean, col sep=comma] {data/default_train.csv};
+\addlegendentry{LeRobot diffusion (UNet)}
+\addplot[mUnet] table[x=step, y=mean, col sep=comma] {data/unet_train.csv};
+\addlegendentry{Custom UNet}
+\addplot[mXattn] table[x=step, y=mean, col sep=comma] {data/xattn_train.csv};
+\addlegendentry{Cross-attention transformer}
+\nextgroupplot[title={Validation loss}, ymin=2e-3, ymax=0.2]
+\addplot[mDefault] table[x=step, y=loss, col sep=comma] {data/default_val.csv};
+\addplot[mUnet] table[x=step, y=loss, col sep=comma] {data/unet_val.csv};
+\addplot[mXattn] table[x=step, y=loss, col sep=comma] {data/xattn_val.csv};
+\end{groupplot}
+\end{tikzpicture}
+
+\pgfplotslegendfromname{losslegend}
+\caption{Noise-prediction MSE. Train loss as a running mean over 1k steps; validation loss every 500 steps on the 10 held-out episodes.}
+\label{fig:loss}
+\end{figure}
+
+\subsection{Probe on a Held-Out Episode}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\linewidth]{./probe_cameras.pdf}\\[6pt]
+\includegraphics[width=\linewidth]{./probe_3d.pdf}
+\caption{Held-out episode 94, from the start until the press, sampled with 100 DDIM steps on the workstation.
+Top: the cameras at three moments. Bottom, in the robot's base frame: the demonstrated flange path (black) with the three moments ($\blacktriangledown$), and every second sampled chunk of 8 actions (colour, one per 1.6\,s), a dot at its first action.
+The transformer's chunks spread over the dataset's whole action range; the parts outside the drawn 160\,mm box are cut.}
+\label{fig:probe}
+\end{figure}
+
+\subsection{Sampling Performance}
+
+\begin{table}[H]
+\centering\small
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}lccc@{\hspace{1.4em}}ccc@{\hspace{1.4em}}c@{}}
+\toprule
+ & \multicolumn{3}{c}{Workstation GPU, 100 steps} & \multicolumn{3}{c}{Laptop (MPS), 5 steps} & Laptop, 100 steps \\
+ & \multicolumn{3}{c}{held-out episodes 88--97} & \multicolumn{3}{c}{training episodes 38--47} & episodes 38--47 \\
+\cmidrule(r{1.4em}){2-4}\cmidrule(r{1.4em}){5-7}\cmidrule{8-8}
+Model & $k{=}0$ & $k{=}7$ & s/chunk & $k{=}0$ & $k{=}7$ & s/chunk & $k{=}7$ \\
+\midrule
+LeRobot diffusion (UNet) & 2.1 & 8.2 & 0.66 & 2.0 & 5.4 & 0.17 & 6.1 \\
+Custom UNet & 1.8 & 8.0 & 0.65 & 1.6 & 2.4 & 0.17 & 2.6 \\
+Cross-attention transformer & 101.2 & 103.4 & 0.60 & 25.9 & 40.3 & 0.06 & 102.2 \\
+Holding still & 1.7 & 23.0 & -- & 1.9 & 28.8 & -- & -- \\
+\bottomrule
+\end{tabular}
+\caption{Median translation error in mm between the sampled action $k$ steps into a chunk and the command recorded at that frame, and the time to sample one chunk.
+DDIM with 5 steps uses trailing spacing for our models.}
+\label{tab:perf}
+\end{table}
+
+\section{Plan for This Week}
+
+\begin{enumerate}
+  \item \textbf{Robot Execution.} Code that sends the sampled chunks to the arm, postponed from last week.
+  \item \textbf{Cross-Attention Transformer.} Refine and fix its training, including injecting the state tokens into the self-attention sequence.
+  \item \textbf{Admittance Control.} Review the refinements to the position admittance controller on the \texttt{admittance-control} branch, and merge it.
+\end{enumerate}
+
+\end{document}
