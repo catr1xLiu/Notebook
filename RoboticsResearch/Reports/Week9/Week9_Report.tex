@@ -87,14 +87,14 @@ $P$, $N$ & tokens per camera, condition tokens & -- & 63, 254 \\
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=\linewidth]{./arch_unet.pdf}
+\includegraphics[width=0.7\linewidth]{./arch_unet.pdf}
 \caption{UNet diffusion policy. LeRobot's built-in diffusion policy and our custom UNet have the same layers and parameter count.}
 \label{fig:unet}
 \end{figure}
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=\linewidth]{./arch_xattn.pdf}
+\includegraphics[width=0.7\linewidth]{./arch_xattn.pdf}
 \caption{Cross-attention transformer diffusion policy.}
 \label{fig:xattn}
 \end{figure}
@@ -140,18 +140,24 @@ $P$, $N$ & tokens per camera, condition tokens & -- & 63, 254 \\
 \end{figure}
 
 \subsection{Probe on a Held-Out Episode}
+I sampled each model on the frozen frames from validation set and visualize the policy behavior. Both LeRobot's and our implementation of Unet are working well. The custom transformer with cross attention failed, the output chunks are completely noise. I suspect that the model didn't even converge during training because the training loss is much higher than the two Unets. I am still uncertain what caused it, and will do more training attempts to figure out the reason.
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.8\linewidth]{./probe_cameras.pdf}\\[6pt]
-\includegraphics[width=\linewidth]{./probe_3d.pdf}
+\includegraphics[width=0.6\linewidth]{./probe_cameras.png}\\[6pt]
+\includegraphics[width=0.8\linewidth]{./probe_3d.png}
 \caption{Held-out episode 94, from the start until the press, sampled with 100 DDIM steps on the workstation.
-Top: the cameras at three moments. Bottom, in the robot's base frame: the demonstrated flange path (black) with the three moments ($\blacktriangledown$), and every second sampled chunk of 8 actions (colour, one per 1.6\,s), a dot at its first action.
-The transformer's chunks spread over the dataset's whole action range; the parts outside the drawn 160\,mm box are cut.}
+Top: the cameras at three moments. Bottom, in the robot's base frame: the demonstrated flange path (black) with the three moments ($\blacktriangledown$), and every second sampled chunk of 8 actions (colour, one per 1.6\,s), a dot at its first action..}
 \label{fig:probe}
 \end{figure}
 
 \subsection{Sampling Performance}
+
+Measuring the full compute time to sample one trajectory chunk from observation, I also noticed that LeRobot's inference engine is signficantly faster than the legacy code. 100-steps full sampling now takes 0.6s on the workstation. While the legacy code constantly drops more than 8/10 action prediction points in 1 second, indicating a total latency of 0.8s at 50 steps. 
+
+Further, we now know that diffusion policy works just as good with as low as 5 DDIM steps and $\eta=0$, similiar to a flow model. This will reduces inference time down to around 0.1s.
+
+Ofcourse, inference time doesn't include the code delay of sending trajectory to robot, so the actual total delay will be higher. This code delay will be the key metric I optimize when programming the robot rollout next week.
 
 \begin{table}[H]
 \centering\small
@@ -177,8 +183,8 @@ DDIM with 5 steps uses trailing spacing for our models.}
 \section{Plan for This Week}
 
 \begin{enumerate}
-  \item \textbf{Robot Execution.} Code that sends the sampled chunks to the arm, postponed from last week.
   \item \textbf{Cross-Attention Transformer.} Refine and fix its training, including injecting the state tokens into the self-attention sequence.
+  \item \textbf{Robot Execution.} Code that sends the sampled chunks to the arm, postponed from last week.
   \item \textbf{Admittance Control.} Review the refinements to the position admittance controller on the \texttt{admittance-control} branch, and merge it.
 \end{enumerate}
 
